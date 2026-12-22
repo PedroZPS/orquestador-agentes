@@ -1,0 +1,43 @@
+{
+  "network": {
+    "allowedDomains": [
+      "*.googleapis.com",
+      "*.google.com",
+      "antigravity.google"
+    ],
+    "deniedDomains": [],
+    "allowMachLookup": [
+      "com.apple.securityd.xpc"
+    ],
+    "allowLocalBinding": true
+  },
+  "filesystem": {
+    "denyRead": [
+      "~/.opencode",
+      "~/.local/share/opencode",
+      "~/.local/state/opencode",
+      "~/.cache/opencode",
+      "~/.config/opencode"
+    ],
+    "allowRead": [
+      "~/.local/bin/agy",
+      "~/.gemini",
+      "~/Library/Application Support/Antigravity"
+    ],
+    "allowWrite": [
+      "~/.gemini"
+    ],
+    "denyWrite": [
+      "~/.local/bin/agy"
+    ]
+  },
+  "credentials": {
+    "files": [
+      { "path": "~/.opencode", "mode": "deny" },
+      { "path": "~/.local/share/opencode", "mode": "deny" },
+      { "path": "~/.config/opencode", "mode": "deny" }
+    ]
+  },
+  "enableWeakerNetworkIsolation": true,
+  "allowPty": true
+}

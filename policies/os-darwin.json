@@ -1,0 +1,23 @@
+{
+  "network": {
+    "allowedDomains": [],
+    "deniedDomains": [],
+    "allowMachLookup": [
+      "com.apple.securityd.xpc",
+      "com.apple.SecurityServer"
+    ]
+  },
+  "filesystem": {
+    "denyRead": [],
+    "allowRead": [
+      "~/Library/Keychains",
+      "~/Library/Preferences/com.apple.security.plist",
+      "~/homebrew"
+    ],
+    "allowWrite": [],
+    "denyWrite": [
+      "~/Library/Keychains",
+      "~/homebrew"
+    ]
+  }
+}

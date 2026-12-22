@@ -1,0 +1,15 @@
+{
+  "network": {
+    "allowedDomains": [],
+    "deniedDomains": []
+  },
+  "filesystem": {
+    "denyRead": [],
+    "allowRead": [
+      "/etc/ssl/certs",
+      "/etc/ca-certificates"
+    ],
+    "allowWrite": [],
+    "denyWrite": []
+  }
+}

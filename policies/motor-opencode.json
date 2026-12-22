@@ -1,0 +1,38 @@
+{
+  "network": {
+    "allowedDomains": [
+      "opencode.ai",
+      "*.opencode.ai"
+    ],
+    "deniedDomains": [],
+    "allowLocalBinding": true
+  },
+  "filesystem": {
+    "denyRead": [
+      "~/.gemini",
+      "~/.local/bin/agy"
+    ],
+    "allowRead": [
+      "~/.opencode",
+      "~/.local/share/opencode",
+      "~/.local/state/opencode",
+      "~/.cache/opencode",
+      "~/.config/opencode"
+    ],
+    "allowWrite": [
+      "~/.opencode",
+      "~/.local/share/opencode",
+      "~/.local/state/opencode",
+      "~/.cache/opencode",
+      "~/.config/opencode"
+    ],
+    "denyWrite": [
+      "~/.opencode/bin"
+    ]
+  },
+  "credentials": {
+    "files": [
+      { "path": "~/.gemini", "mode": "deny" }
+    ]
+  }
+}

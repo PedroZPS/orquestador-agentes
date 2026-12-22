@@ -1,0 +1,5 @@
+# Credenciales por proyecto y salidas de ejecución: nunca al repo
+env/
+runs/
+*.log
+.DS_Store

@@ -1,0 +1,58 @@
+{
+  "network": {
+    "allowedDomains": [],
+    "deniedDomains": [
+      "registry.npmjs.org",
+      "*.npmjs.org",
+      "pypi.org",
+      "files.pythonhosted.org",
+      "rubygems.org",
+      "crates.io",
+      "proxy.golang.org",
+      "prod.example.com",
+      "lh3.googleusercontent.com"
+    ]
+  },
+  "filesystem": {
+    "denyRead": [
+      "~"
+    ],
+    "allowRead": [],
+    "allowWrite": [],
+    "denyWrite": [
+      "~/.ssh",
+      "~/.aws",
+      "~/.gnupg",
+      "~/.kube",
+      "~/.docker",
+      "~/.config/gh",
+      "~/.netrc",
+      "~/.npmrc",
+      "~/.pypirc",
+      "~/.gitconfig",
+      "~/.git-credentials",
+      "~/.zsh_history",
+      "~/.bash_history",
+      "~/.claude",
+      "~/.agents/orquestador"
+    ],
+    "allowGitConfig": false
+  },
+  "credentials": {
+    "files": [
+      { "path": "~/.ssh", "mode": "deny" },
+      { "path": "~/.aws", "mode": "deny" },
+      { "path": "~/.gnupg", "mode": "deny" },
+      { "path": "~/.kube", "mode": "deny" },
+      { "path": "~/.docker", "mode": "deny" },
+      { "path": "~/.config/gh", "mode": "deny" },
+      { "path": "~/.netrc", "mode": "deny" },
+      { "path": "~/.npmrc", "mode": "deny" },
+      { "path": "~/.pypirc", "mode": "deny" },
+      { "path": "~/.git-credentials", "mode": "deny" },
+      { "path": "~/.zsh_history", "mode": "deny" },
+      { "path": "~/.bash_history", "mode": "deny" },
+      { "path": "~/.claude", "mode": "deny" }
+    ]
+  }
+}

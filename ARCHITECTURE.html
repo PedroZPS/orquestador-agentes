@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Orquestador de workers — Arquitectura viva (Fase 1)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <style>
+    :root {
+      --bg: #F4F5F2;
+      --surface: #FFFFFF;
+      --surface-alt: #FAFBF9;
+      --fg: #1C2422;
+      --muted: #5B6662;
+      --line: #D3D8D2;
+      --accent: #2B5C8F;
+      --accent-soft: #E3ECF5;
+      --srt: #7A3E6B;
+      --srt-soft: #F3E8F0;
+      --ok: #2E7D4F;
+      --ok-soft: #E5F4EB;
+      --bad: #B23A3A;
+      --bad-soft: #FBEAEA;
+      --warn: #B26B15;
+      --warn-soft: #FDF3E6;
+      --code-bg: #ECEEEA;
+      --font-display: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
+      --font-body: "Inter", -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #111615;
+        --surface: #19201F;
+        --surface-alt: #1E2725;
+        --fg: #E5EAE7;
+        --muted: #9BA6A2;
+        --line: #2C3634;
+        --accent: #82B2E2;
+        --accent-soft: #1B2938;
+        --srt: #D395C4;
+        --srt-soft: #2A1E28;
+        --ok: #6FC593;
+        --ok-soft: #192E22;
+        --bad: #EB7F7F;
+        --bad-soft: #311B1B;
+        --warn: #F0B465;
+        --warn-soft: #2F2417;
+        --code-bg: #1D2523;
+        color-scheme: dark;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font-body);
+      font-size: 15.5px;
+      line-height: 1.6;
+      padding-left: max(18px, env(safe-area-inset-left, 0px));
+      padding-right: max(18px, env(safe-area-inset-right, 0px));
+      padding-block: 36px 80px;
+    }
+    main { max-width: 1040px; margin: 0 auto; display: grid; gap: 44px; }
+    .prose { max-width: 72ch; display: grid; gap: 12px; }
+    h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+    h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.1; font-weight: 700; }
+    h2 { font-size: 1.38rem; font-weight: 600; }
+    h3 { font-size: 1.05rem; font-weight: 600; }
+    p { margin: 0; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ok);
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .eyebrow::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 0 4px var(--ok-soft);
+    }
+    header { display: grid; gap: 14px; }
+    .lead { font-size: 1.06rem; color: var(--fg); max-width: 70ch; }
+    section { display: grid; gap: 16px; }
+    code, pre { font-family: var(--font-mono); font-size: 0.86em; }
+    :not(pre) > code { background: var(--code-bg); padding: 0.12em 0.38em; border-radius: 4px; }
+
+    /* Player / Simulador interactivo */
+    .player-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px;
+      display: grid;
+      gap: 16px;
+    }
+    .player-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button.btn {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 500;
+      padding: 7px 13px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: var(--surface-alt);
+      color: var(--fg);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    button.btn:hover { border-color: var(--accent); }
+    button.btn.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    button.btn.active-scenario {
+      border-color: var(--srt);
+      background: var(--srt-soft);
+      color: var(--srt);
+      font-weight: 600;
+    }
+    .step-banner {
+      background: var(--surface-alt);
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--accent);
+      border-radius: 8px;
+      padding: 12px 16px;
+      display: grid;
+      gap: 4px;
+    }
+    .step-banner.srt-step { border-left-color: var(--srt); }
+    .step-banner.bad-step { border-left-color: var(--bad); background: var(--bad-soft); }
+    .step-banner.ok-step { border-left-color: var(--ok); background: var(--ok-soft); }
+    .step-title { font-family: var(--font-display); font-weight: 600; font-size: 1rem; display: flex; justify-content: space-between; align-items: center; }
+    .step-counter { font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); }
+    .step-desc { font-size: 0.92rem; color: var(--fg); }
+    .step-cmd {
+      margin-top: 4px;
+      font-family: var(--font-mono);
+      font-size: 0.79rem;
+      background: var(--code-bg);
+      padding: 6px 10px;
+      border-radius: 5px;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    /* Figuras SVG */
+    figure { margin: 0; display: grid; gap: 10px; }
+    .fig-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+    .fig-wrap svg { display: block; width: 100%; min-width: 860px; height: auto; color: var(--fg); }
+    figcaption { font-size: 0.89rem; color: var(--muted); max-width: 78ch; }
+    .key { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; white-space: nowrap; }
+    .sw { width: 12px; height: 12px; border-radius: 3px; border: 2px solid; display: inline-block; }
+    .sw.srt { border-color: var(--srt); background: var(--srt-soft); }
+    .sw.gate { border-color: var(--accent); background: var(--accent-soft); }
+    .sw.bad { border-color: var(--bad); border-style: dashed; }
+
+    /* Elementos SVG */
+    .n rect { fill: var(--surface); stroke: var(--fg); stroke-width: 1.4; transition: all 0.25s ease; }
+    .n.gate rect { fill: var(--accent-soft); stroke: var(--accent); }
+    .n.srt rect { fill: var(--srt-soft); stroke: var(--srt); stroke-width: 2; }
+    .n.ext rect { fill: var(--bg); stroke: var(--muted); }
+    .n.blocked rect { fill: var(--bg); stroke: var(--bad); stroke-dasharray: 5 4; }
+    .n.active-node rect {
+      stroke-width: 3.2 !important;
+      filter: drop-shadow(0 0 8px rgba(43, 92, 143, 0.45));
+    }
+    .n.active-bad rect {
+      stroke: var(--bad) !important;
+      fill: var(--bad-soft) !important;
+      stroke-width: 3.2 !important;
+    }
+    .n.active-ok rect {
+      stroke: var(--ok) !important;
+      fill: var(--ok-soft) !important;
+      stroke-width: 3.2 !important;
+    }
+    .t { font-family: var(--font-body); font-size: 13px; font-weight: 600; fill: currentColor; text-anchor: middle; }
+    .s { font-family: var(--font-body); font-size: 11.2px; fill: var(--muted); text-anchor: middle; }
+    .t.left, .s.left { text-anchor: start; }
+    .lbl { font-family: var(--font-mono); font-size: 11px; fill: var(--muted); }
+    .lbl.mid { text-anchor: middle; }
+    .edge { stroke: currentColor; stroke-width: 1.4; fill: none; opacity: 0.7; transition: all 0.25s ease; }
+    .edge.ok { stroke: var(--ok); opacity: 1; }
+    .edge.loop { stroke: var(--bad); stroke-dasharray: 5 4; opacity: 0.55; }
+    .edge.loop.active-edge { opacity: 1; stroke-width: 2.6; }
+    .edge.bad { stroke: var(--bad); stroke-dasharray: 5 4; opacity: 0.9; }
+    .lbl.ok { fill: var(--ok); }
+    .lbl.bad { fill: var(--bad); }
+    .x { font-family: var(--font-body); font-size: 15px; font-weight: 600; fill: var(--bad); text-anchor: middle; dominant-baseline: middle; }
+    .host { fill: none; stroke: var(--line); stroke-width: 1.6; }
+    .box-srt { fill: none; stroke: var(--srt); stroke-width: 1.8; stroke-dasharray: 7 5; }
+    .srt-label { font-family: var(--font-mono); font-size: 11.5px; fill: var(--srt); font-weight: 600; }
+    .host-label { font-family: var(--font-mono); font-size: 11.5px; fill: var(--muted); }
+    .mk { fill: currentColor; }
+    .mk-ok { fill: var(--ok); }
+    .mk-bad { fill: var(--bad); }
+    .t.bad { fill: var(--bad); }
+
+    /* Tarjetas de proyectos */
+    .proj-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(295px, 1fr)); gap: 16px; }
+    .proj-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 16px 18px;
+      display: grid;
+      gap: 10px;
+      align-content: start;
+    }
+    .proj-card h3 { display: flex; align-items: center; justify-content: space-between; }
+    .proj-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; font-size: 0.89rem; }
+    .proj-list li { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: baseline; }
+    .proj-list span.k { font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); text-transform: uppercase; }
+
+    /* Tablas */
+    .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+    table { border-collapse: collapse; width: 100%; min-width: 660px; font-size: 0.92rem; }
+    th, td { text-align: left; vertical-align: top; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+    tr:last-child td { border-bottom: 0; }
+    th { font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+    td:first-child { font-weight: 600; white-space: nowrap; }
+    .pill { display: inline-block; font-family: var(--font-mono); font-size: 0.72rem; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+    .pill.srt { border-color: var(--srt); color: var(--srt); background: var(--srt-soft); }
+    .pill.gate { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+    .pill.req { border-color: var(--fg); color: var(--fg); }
+    .pill.bad { border-color: var(--bad); color: var(--bad); }
+    .pill.ok { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
+
+    /* Árbol */
+    pre.tree { margin: 0; background: var(--code-bg); border-radius: 10px; padding: 16px 18px; overflow-x: auto; line-height: 1.55; font-size: 0.83rem; }
+    pre.tree .c { color: var(--muted); }
+    pre.tree .h { color: var(--srt); font-weight: 600; }
+    pre.tree .ok { color: var(--ok); font-weight: 600; }
+
+    /* Capas */
+    .layers { display: grid; gap: 8px; max-width: 820px; }
+    .layer { display: grid; grid-template-columns: minmax(170px, 230px) 1fr; gap: 14px; align-items: baseline; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+    .layer code { white-space: nowrap; }
+    .layer > span { min-width: 0; font-size: 0.93rem; }
+    .layer.top { border-color: var(--bad); border-width: 1.5px; }
+
+    /* Estado */
+    .status { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .col { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: grid; gap: 10px; align-content: start; }
+    .col h3 { display: flex; align-items: center; gap: 8px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .dot.ok { background: var(--ok); }
+    .dot.todo { background: transparent; border: 2px solid var(--muted); }
+    .col ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 0.92rem; }
+    .note { font-size: 0.88rem; color: var(--muted); max-width: 76ch; }
+  </style>
+</head>
+<body>
+
+<main>
+  <header>
+    <span class="eyebrow">Fase 1 construida y verificada · actualizado 19 nov 2026 · incluye browser.sh y timeout por ronda · Canary 22/22 PASS</span>
+    <h1>Orquestador de workers</h1>
+    <p class="lead"><strong>Cualquier agente planifica (Opus, agy u OpenCode); workers baratos ejecutan aislados dentro de <code>srt</code>; <code>git diff</code>, los checks del proyecto y un revisor de otra familia deciden si vale.</strong></p>
+    <p class="lead">Sin duplicar archivos <code>.env</code> (toma sólo las variables nombradas desde tu shell con <code>env -i</code>), con <code>~</code> y <code>.git</code> bloqueados en lectura, y configurado en <strong>proyecto-a</strong>, <strong>proyecto-b</strong> y <strong>foldyo</strong>.</p>
+    <p class="lead">Además, <code>bin/browser.sh</code> delega las pruebas de Chrome en OpenCode con un navegador aislado por tarea, para lanzar varias en paralelo sin tocar tu Chrome personal.</p>
+  </header>
+
+  <!-- SIMULADOR INTERACTIVO -->
+  <section>
+    <h2>Recorrido interactivo de una tarea (Simulador paso a paso)</h2>
+    <div class="player-card">
+      <div class="player-bar">
+        <div class="btn-group">
+          <button class="btn primary" id="btn-play" onclick="togglePlay()">▶ Reproducir animación</button>
+          <button class="btn" onclick="prevStep()">◀ Anterior</button>
+          <button class="btn" onclick="nextStep()">Siguiente ▶</button>
+        </div>
+        <div class="btn-group">
+          <button class="btn active-scenario" id="sc-happy" onclick="setScenario('happy')">Escenario 1: Pasa a la 1ª (proyecto-a / foldyo)</button>
+          <button class="btn" id="sc-retry" onclick="setScenario('retry')">Escenario 2: Fallo en Static/Revisor → Autocorrección Ronda 2</button>
+        </div>
+      </div>
+
+      <div class="step-banner" id="step-banner">
+        <div class="step-title">
+          <span id="step-heading">1. El Orquestador planifica la tarea</span>
+          <span class="step-counter" id="step-counter">Paso 1 / 8</span>
+        </div>
+        <div class="step-desc" id="step-desc">Opus, agy u OpenCode lee el skill <code>orquestador</code>, crea el worktree en <code>~/.agents/worktrees/wt-proyecto-a-T-001</code> y escribe <code>.agents/run/task.md</code> con el objetivo y las rutas permitidas.</div>
+        <div class="step-cmd" id="step-cmd">~/.agents/orquestador/bin/worker.sh --project ~/proyectos/proyecto-a --task T-001</div>
+      </div>
+
+      <figure>
+        <div class="fig-wrap">
+          <svg viewBox="0 0 960 300" role="img" aria-label="Diagrama interactivo del recorrido de una tarea">
+            <defs>
+              <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker>
+              <marker id="arb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-bad"/></marker>
+            </defs>
+
+            <path id="loop-top" d="M835,70 V38 H465 V67" class="edge loop" marker-end="url(#arb)"/>
+            <path id="loop-g1" d="M650,70 V38" class="edge loop"/>
+            <text x="650" y="28" class="lbl bad mid">si falla puerta → registra en attempts.jsonl + task.md y relanza worker (máx. 3 rondas)</text>
+
+            <g class="n" id="node-orch"><rect x="20" y="70" width="150" height="56" rx="6"/><text x="95" y="93" class="t">Orquestador</text><text x="95" y="112" class="s">Opus · agy · OpenCode</text></g>
+            <g class="n" id="node-task"><rect x="205" y="70" width="150" height="56" rx="6"/><text x="280" y="93" class="t">task.md + prepare</text><text x="280" y="112" class="s">worktree en ~/.agents</text></g>
+            <g class="n srt" id="node-worker"><rect x="390" y="70" width="150" height="56" rx="6"/><text x="465" y="93" class="t">Worker en srt</text><text x="465" y="112" class="s">Hydrogen · GLM · DeepSeek</text></g>
+            <g class="n gate" id="node-g1"><rect x="575" y="70" width="150" height="56" rx="6"/><text x="650" y="93" class="t">P1: git diff</text><text x="650" y="112" class="s">normaliza result.json</text></g>
+            <g class="n gate" id="node-g2"><rect x="760" y="70" width="150" height="56" rx="6"/><text x="835" y="93" class="t">P2: static + rutas</text><text x="835" y="112" class="s">0 tokens · lista negra fija</text></g>
+
+            <line x1="170" y1="98" x2="203" y2="98" class="edge" marker-end="url(#ar)"/>
+            <line x1="355" y1="98" x2="388" y2="98" class="edge" marker-end="url(#ar)"/>
+            <line x1="540" y1="98" x2="573" y2="98" class="edge" marker-end="url(#ar)"/>
+            <line x1="725" y1="98" x2="758" y2="98" class="edge" marker-end="url(#ar)"/>
+
+            <line x1="870" y1="126" x2="870" y2="218" class="edge" marker-end="url(#ar)"/>
+            <text x="882" y="176" class="lbl">pasa</text>
+
+            <path id="loop-bot" d="M800,220 V172 H465 V129" class="edge loop" marker-end="url(#arb)"/>
+            <path id="loop-g4" d="M650,220 V172" class="edge loop"/>
+            <text x="565" y="164" class="lbl bad mid">si falla P3 o P4 (REJECT)</text>
+
+            <g class="n gate" id="node-g3"><rect x="760" y="220" width="150" height="56" rx="6"/><text x="835" y="243" class="t">P3: verify + cleanup</text><text x="835" y="262" class="s">AGENT_TEST_PREFIX</text></g>
+            <g class="n srt" id="node-g4"><rect x="575" y="220" width="150" height="56" rx="6"/><text x="650" y="243" class="t">P4: Revisor en srt</text><text x="650" y="262" class="s">otra familia + reviewer.md</text></g>
+            <g class="n" id="node-decide"><rect x="390" y="220" width="150" height="56" rx="6"/><text x="465" y="243" class="t">Evidencia JSON</text><text x="465" y="262" class="s">static + verify + review</text></g>
+            <g class="n" id="node-you"><rect x="205" y="220" width="150" height="56" rx="6"/><text x="280" y="243" class="t">Tú revisas</text><text x="280" y="262" class="s">tests, diff y veredicto</text></g>
+            <g class="n" id="node-merge"><rect x="20" y="220" width="150" height="56" rx="6"/><text x="95" y="243" class="t">Merge a main</text><text x="95" y="262" class="s">y limpieza de worktree</text></g>
+
+            <line x1="760" y1="248" x2="727" y2="248" class="edge" marker-end="url(#ar)"/>
+            <line x1="575" y1="248" x2="542" y2="248" class="edge" marker-end="url(#ar)"/>
+            <line x1="390" y1="248" x2="357" y2="248" class="edge" marker-end="url(#ar)"/>
+            <line x1="205" y1="248" x2="172" y2="248" class="edge" marker-end="url(#ar)"/>
+          </svg>
+        </div>
+        <figcaption>
+          <span class="key"><span class="sw srt"></span>corre aislado dentro de srt</span>
+          <span class="key"><span class="sw gate"></span>puerta automática de worker.sh</span>
+          <span class="key"><span class="sw bad"></span>bucle de autocorrección sin gastar tokens del Orquestador</span>
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- PROYECTOS CONFIGURADOS -->
+  <section>
+    <h2>Tus 3 proyectos ya conectados (<code>.agents/</code>)</h2>
+    <div class="proj-grid">
+      <div class="proj-card">
+        <h3>proyecto-a <span class="pill srt">Backend · Remoto</span></h3>
+        <ul class="proj-list">
+          <li><span class="k">Red srt</span><code>dev.proyecto-a.example.com</code></li>
+          <li><span class="k">Shell Vars</span><code>PROYECTO_A_USER</code>, <code>PROYECTO_A_PASS</code></li>
+          <li><span class="k">Lectura</span><code>libreria-comun</code> (solo lectura)</li>
+          <li><span class="k">Prepare</span>Copia <code>dev.env</code> (cookies en <code>.tmp/</code>) + symlink <code>libreria-comun</code></li>
+          <li><span class="k">Static</span>Valida <code>reglas.md</code> (sin <code>var</code>, sin <code>SELECT *</code>, joins planos, naming)</li>
+          <li><span class="k">Verify</span><code>db-query.sh</code> en <code>proyecto_a_dev</code> + <code>cleanup</code> con <code>AGENT_TEST_PREFIX</code></li>
+          <li><span class="k">Puerta 4</span><code>reviewer.md</code> (checklist <code>verificar-migración</code> sin doble llamada)</li>
+        </ul>
+      </div>
+
+      <div class="proj-card">
+        <h3>proyecto-b <span class="pill srt">Backend · LAN</span></h3>
+        <ul class="proj-list">
+          <li><span class="k">Red srt</span><code>192.0.2.10:8080</code> (HTTP)</li>
+          <li><span class="k">Shell Vars</span><code>PROYECTO_B_USER</code>, <code>PROYECTO_B_PASS</code></li>
+          <li><span class="k">Lectura</span><code>libreria-comun</code> (solo lectura)</li>
+          <li><span class="k">Prepare</span>Copia <code>dev.env</code> (cookies en <code>.tmp/</code>) + symlink <code>libreria-comun</code></li>
+          <li><span class="k">Static</span>Valida <code>reglas.md</code> sobre los <code>.js</code> tocados</li>
+          <li><span class="k">Verify</span><code>db-query.sh</code> en <code>proyecto_b_dev</code> + <code>cleanup</code> en <code>test-results</code></li>
+          <li><span class="k">Puerta 4</span><code>reviewer.md</code> (checklist <code>verificar-migración</code> en otra familia)</li>
+        </ul>
+      </div>
+
+      <div class="proj-card">
+        <h3>foldyo <span class="pill gate">Astro / TypeScript · Local</span></h3>
+        <ul class="proj-list">
+          <li><span class="k">Red srt</span><code>[]</code> (100% offline dentro de <code>srt</code>)</li>
+          <li><span class="k">Shell Vars</span><code>[]</code> (ninguna credencial entra al sandbox)</li>
+          <li><span class="k">Prepare</span>Enlaza <code>node_modules</code> o corre <code>pnpm install --frozen-lockfile</code> fuera de <code>srt</code></li>
+          <li><span class="k">Static</span><code>pnpm run typecheck</code> (<code>astro check</code>)</li>
+          <li><span class="k">Verify</span><code>pnpm test</code> (<code>node --test tests/*.test.mts</code>)</li>
+          <li><span class="k">Cleanup</span>No aplica (no toca base de datos)</li>
+          <li><span class="k">Puerta 4</span>Revisor estándar (<code>prompts/reviewer.md</code>)</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- BARRERA SRT -->
+  <section>
+    <h2>Qué cruza la barrera de <code>srt 0.0.83</code> (Acceso mínimo verificado)</h2>
+    <figure>
+      <div class="fig-wrap">
+        <svg viewBox="0 0 980 410" role="img" aria-label="Diagrama de aislamiento de srt con denyRead ~ y allowRead selectivo">
+          <defs>
+            <marker id="br" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker>
+            <marker id="bo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-ok"/></marker>
+          </defs>
+
+          <rect x="10" y="10" width="595" height="390" rx="10" class="host"/>
+          <text x="26" y="33" class="host-label">Tu Mac (acceso remoto vía VPN)</text>
+
+          <g class="n"><rect x="30" y="55" width="190" height="56" rx="6"/><text x="125" y="78" class="t">Tu Shell + Orquestador</text><text x="125" y="97" class="s">Opus / agy / OpenCode</text></g>
+          <line x1="125" y1="111" x2="125" y2="152" class="edge" marker-end="url(#br)"/>
+          <text x="133" y="136" class="lbl">task.md + vars</text>
+          <g class="n"><rect x="30" y="155" width="190" height="58" rx="6"/><text x="125" y="178" class="t">bin/worker.sh</text><text x="125" y="197" class="s">4 capas + env -i filtrado</text></g>
+
+          <g class="n blocked"><rect x="30" y="245" width="190" height="135" rx="6"/>
+            <text x="44" y="268" class="t left bad">Bloqueado en srt (22/22)</text>
+            <text x="44" y="288" class="s left">• denyRead: ["~"] completo</text>
+            <text x="44" y="306" class="s left">• Copia principal y todo .git</text>
+            <text x="44" y="324" class="s left">• ~/.zshrc, ~/.ssh, ~/.aws</text>
+            <text x="44" y="342" class="s left">• Login del otro motor</text>
+            <text x="44" y="360" class="s left">• Resto de variables de shell</text>
+          </g>
+
+          <rect x="250" y="45" width="330" height="335" rx="8" class="box-srt"/>
+          <text x="266" y="366" class="srt-label">srt · sólo allowRead + allowWrite explícitos</text>
+
+          <line x1="220" y1="184" x2="268" y2="184" class="edge" marker-end="url(#br)"/>
+          <text x="233" y="176" class="lbl">env -i</text>
+
+          <g class="n srt"><rect x="270" y="62" width="290" height="52" rx="6"/><text x="415" y="83" class="t">Login y binario del motor activo</text><text x="415" y="101" class="s">~/.gemini (agy) O ~/.local/share/opencode</text></g>
+          <g class="n srt"><rect x="270" y="155" width="290" height="58" rx="6"/><text x="415" y="178" class="t">Worker / Revisor</text><text x="415" y="197" class="s">Hydrogen · GLM-5.3 · DeepSeek v4</text></g>
+          <g class="n srt"><rect x="270" y="248" width="290" height="62" rx="6"/><text x="415" y="271" class="t">~/.agents/worktrees/wt-…-T-001</text><text x="415" y="290" class="s">código + .tmp propio (.git bloqueado)</text></g>
+
+          <line x1="415" y1="155" x2="415" y2="117" class="edge" marker-end="url(#br)"/>
+          <text x="423" y="140" class="lbl">lee</text>
+          <line x1="415" y1="213" x2="415" y2="245" class="edge" marker-end="url(#br)"/>
+          <text x="423" y="233" class="lbl">edita</text>
+
+          <line x1="270" y1="205" x2="222" y2="285" class="edge bad"/>
+          <text x="248" y="242" class="x">✕</text>
+
+          <g class="n ext"><rect x="700" y="60" width="260" height="58" rx="6"/><text x="830" y="83" class="t">API del modelo activo</text><text x="830" y="102" class="s">*.googleapis.com / *.opencode.ai</text></g>
+          <g class="n ext"><rect x="700" y="155" width="260" height="62" rx="6"/><text x="830" y="178" class="t">Red declarada en project.json</text><text x="830" y="197" class="s">dev.proyecto-a / 192.0.2.10:8080</text></g>
+          <g class="n blocked"><rect x="700" y="255" width="260" height="66" rx="6"/><text x="830" y="280" class="t bad">Producción y registros</text><text x="830" y="299" class="s">prod.example.com, npm, pypi, internet</text></g>
+
+          <line x1="560" y1="172" x2="697" y2="89" class="edge ok" marker-end="url(#bo)"/>
+          <text x="648" y="103" class="lbl ok mid">permitido</text>
+          <line x1="560" y1="184" x2="697" y2="184" class="edge ok" marker-end="url(#bo)"/>
+          <text x="648" y="176" class="lbl ok mid">Worker y Revisor</text>
+          <line x1="560" y1="196" x2="698" y2="285" class="edge bad"/>
+          <text x="580" y="212" class="x">✕</text>
+          <text x="648" y="294" class="lbl bad mid">bloqueado</text>
+        </svg>
+      </div>
+      <figcaption>
+        <code>base.json</code> bloquea <code>~</code> entero y protege tus secretos con <code>credentials.files (mode: "deny")</code>, que ningún <code>allowRead</code> puede levantar. El worker sólo ve su worktree en <code>~/.agents/worktrees/</code> (con su archivo <code>.git</code> bloqueado) y las variables nombradas en <code>env_vars</code> tomadas de tu shell.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ARBOL DE ARCHIVOS REAL -->
+  <section>
+    <h2>Dónde vive cada cosa hoy en tu Mac</h2>
+<pre class="tree"><span class="h">~/.agents/orquestador/</span>                  <span class="c"># Motor único (versionado en orquestador)</span>
+├── README.md
+├── ARCHITECTURE.html                   <span class="c"># Este panel interactivo</span>
+├── skill/SKILL.md                      <span class="c"># Skill único enlazado por symlink a Claude, agy y OpenCode</span>
+├── policies/
+│   ├── base.json                       <span class="c"># denyRead: ["~"] + credentials.files deny (~/.ssh, ~/.zshrc...)</span>
+│   ├── os-darwin.json · os-linux.json  <span class="c"># Keychains/homebrew en macOS · certs en Linux</span>
+│   ├── motor-agy.json                  <span class="c"># ~/.gemini + *.googleapis.com (bloquea opencode)</span>
+│   └── motor-opencode.json             <span class="c"># ~/.local/share/opencode + *.opencode.ai (bloquea agy)</span>
+├── schemas/
+│   ├── result.schema.json              <span class="c"># normalizado por worker.sh desde git diff</span>
+│   └── review.schema.json              <span class="c"># verdict PASS|REJECT + blocking_issues [file, line, reason]</span>
+├── prompts/
+│   ├── worker.md                       <span class="c"># reglas comunes del generador</span>
+│   └── reviewer.md                     <span class="c"># rúbrica base del revisor</span>
+├── tests/canary.sh                     <span class="ok"># 22/22 PASS (lectura, escritura, red, aislamiento entre motores)</span>
+├── runs/                               <span class="c"># attempts.jsonl y logs por tarea; runs/browser/ para browser.sh (gitignored)</span>
+└── bin/
+    ├── worker.sh                       <span class="c"># junta 4 capas, env -i, 4 puertas, hasta 3 rondas, timeout por ronda</span>
+    └── browser.sh                      <span class="c"># Chrome aislado + OpenCode (haiku 5.5) para pruebas de UI en paralelo</span>
+
+<span class="h">~/.claude/skills/orquestador</span>   ─┐
+<span class="h">~/.gemini/skills/orquestador</span>   ─┼──► <span class="ok">symlink a ~/.agents/orquestador/skill</span>
+<span class="h">~/.config/opencode/skills/...</span> ─┘
+
+<span class="h">~/.agents/worktrees/</span>                    <span class="c"># Jaulas temporales por tarea activa</span>
+└── wt-proyecto-a-T-001/                   <span class="c"># rama agent/T-001 (.git bloqueado dentro de srt)</span>
+    ├── .tmp/                           <span class="c"># TMPDIR aislado (cookies de sesión viven aquí)</span>
+    └── .agents/run/
+        ├── task.md                     <span class="c"># objetivo + rutas permitidas + historial de fallos</span>
+        ├── result.json                 <span class="c"># completado desde git diff</span>
+        └── review.json                 <span class="c"># veredicto JSON del revisor de otra familia</span></pre>
+  </section>
+
+  <!-- PRUEBAS DE NAVEGADOR EN PARALELO -->
+  <section>
+    <h2>Pruebas de navegador en paralelo (<code>bin/browser.sh</code>)</h2>
+    <p class="note">Lo lanza el orquestador (Opus, Sonnet, agy...) cuando hay que verificar algo en Chrome. No usa el navegador personal ni gasta cuota del modelo principal. <code>worker.sh</code> sigue sin navegador.</p>
+<pre class="tree"><span class="h">Orquestador</span>  ──►  <span class="h">browser.sh --task ID --url URL --prompt "..."</span>
+                          │  mktemp /tmp/orquestador-browser-ID-XXXXXX   <span class="c"># opencode.json + perfil clonado</span>
+                          ▼
+                  <span class="h">opencode run --standalone --auto</span>   <span class="c"># modelo: opencode-go/claude-haiku-5-5</span>
+                          │  config por OPENCODE_CONFIG_CONTENT
+                          ▼
+                  <span class="h">MCP chrome_devtools</span>   <span class="c"># npx chrome-devtools-mcp --headless --isolated</span>
+                          ▼
+                  <span class="ok">Chrome propio de esta ejecución</span>  <span class="c"># o clon temporal de --profile (ya logueado)</span>
+                          ▼
+                  resumen factual (consola, red, mensajes) + log en <span class="h">runs/browser/</span></pre>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Punto</th><th>Cómo funciona</th><th>Estado</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>Paralelismo</td>
+            <td>Cada ejecución levanta su propio <code>opencode --standalone</code> y su propio Chrome (<code>--isolated</code>, o un clon temporal del perfil). Se borra al terminar y el grupo de procesos se mata al agotar el timeout (300 s por defecto).</td>
+            <td><span class="pill ok">Verificado con 2 en paralelo</span></td>
+          </tr>
+          <tr>
+            <td>Carga del MCP</td>
+            <td><code>opencode run --standalone</code> no lee <code>OPENCODE_CONFIG</code> ni el <code>opencode.json</code> de un directorio sin <code>.git</code>. El script inyecta la config por <code>OPENCODE_CONFIG_CONTENT</code>.</td>
+            <td><span class="pill ok">Verificado</span></td>
+          </tr>
+          <tr>
+            <td>Modelo</td>
+            <td><code>opencode-go/claude-haiku-5-5</code> por defecto. Se cambia con <code>--model</code> o <code>BROWSER_MODEL</code> (por ejemplo <code>opencode-go/glm-5.3</code>). El prompt explica que las herramientas del MCP se llaman desde <code>execute</code> como <code>tools.chrome_devtools.*</code>; sin esa pista Haiku no las encontraba.</td>
+            <td><span class="pill ok">Haiku y GLM probados</span></td>
+          </tr>
+          <tr>
+            <td>Sesión iniciada</td>
+            <td><code>--profile ~/.agents/chrome-profiles/proyecto-b-dev</code> clona un perfil base ya logueado. Hay que crearlo una vez a mano.</td>
+            <td><span class="pill bad">Perfil sin crear</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SIMPLIFICACIONES Y DECISIONES -->
+  <section>
+    <h2>Simplificaciones aplicadas (Cero sobreingeniería)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Antes (Fricción)</th><th>Ahora (Implementado)</th><th>Por qué es mejor</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>Un <code>.agents/.env</code> en cada proyecto</td>
+            <td><span class="pill ok">Eliminado</span> Lee de tu shell (<code>~/.zshrc</code>) vía <code>env -i</code></td>
+            <td>Una sola fuente de verdad (igual que <code>environments/*.env</code>). Cero contraseñas duplicadas en disco.</td>
+          </tr>
+          <tr>
+            <td>Rechazar ronda si el worker olvida <code>files_changed</code> en <code>result.json</code></td>
+            <td><span class="pill ok">git diff manda</span> <code>worker.sh</code> normaliza <code>result.json</code> desde <code>git diff</code></td>
+            <td>No se tira código bueno a la basura ni se gasta una Ronda 2 por burocracia JSON.</td>
+          </tr>
+          <tr>
+            <td>Doble llamada a <code>verificar-migración</code> en <code>migrar-a-js</code></td>
+            <td><span class="pill srt">Puerta 4 única</span> <code>proyecto-a/.agents/reviewer.md</code> + detección de <code>task.md</code></td>
+            <td>Cuando corre en el orquestador, la auditoría legacy→JS se ejecuta una sola vez en la Puerta 4 y con otra familia de modelo.</td>
+          </tr>
+          <tr>
+            <td>Rutas permitidas rígidas archivo por archivo</td>
+            <td><span class="pill gate">Flexible</span> Soporta carpetas (<code>js/</code>, <code>src/</code>), globs o <code>.</code> + lista negra fija</td>
+            <td><code>.agents/</code> y manifiestos (<code>package.json</code>, etc.) están siempre prohibidos; el resto se acota sin bloquear archivos auxiliares.</td>
+          </tr>
+          <tr>
+            <td>Un worker colgado bloqueaba <code>worker.sh</code> sin límite</td>
+            <td><span class="pill ok">Timeout por ronda</span> 600 s por defecto (<code>--timeout</code>) con kill del grupo de procesos</td>
+            <td>Una ronda que se cuelga se registra como fallo y la tarea sigue, en lugar de quedarse esperando para siempre.</td>
+          </tr>
+          <tr>
+            <td>Revisor sin red del proyecto</td>
+            <td><span class="pill srt">Revisor con red del proyecto</span> Sólo lectura, sin tocar código</td>
+            <td>Puede relanzar los <code>*.test.js</code> y consultar la BD de desarrollo para comprobar la evidencia del worker, sin fiarse sólo del diff.</td>
+          </tr>
+          <tr>
+            <td><code>mktemp</code> sin argumentos fallaba dentro de <code>srt</code> en macOS</td>
+            <td><span class="pill gate">Shim en <code>.tmp/bin/</code></span> + <code>NO_PROXY</code> local + rutas de <code>mds</code> permitidas</td>
+            <td>Los motores funcionan en macOS sin abrir <code>/var/folders</code> ni forzar proxy para <code>localhost</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const SCENARIOS = {
+  happy: [
+    {
+      node: "node-orch",
+      bannerClass: "",
+      title: "1. Tú pides la tarea al Orquestador (Opus, agy u OpenCode)",
+      desc: "Hablas en tu proyecto como siempre. El agente activa el skill <code>orquestador</code> (enlazado por symlink en los 3 agentes) y analiza qué archivos hay que tocar.",
+      cmd: "Tú: \"Traduce informe_ventas.legacy a JS con el orquestador (tarea T-001)\""
+    },
+    {
+      node: "node-task",
+      bannerClass: "",
+      title: "2. Creación del Worktree + task.md + checks/prepare",
+      desc: "Se crea el worktree en <code>~/.agents/worktrees/wt-proyecto-a-T-001</code>, se escribe <code>.agents/run/task.md</code> y corre <code>checks/prepare</code> fuera de srt (enlazando <code>libreria-comun</code> o <code>node_modules</code>).",
+      cmd: "~/.agents/orquestador/bin/worker.sh --project ~/proyectos/proyecto-a --task T-001"
+    },
+    {
+      node: "node-worker",
+      bannerClass: "srt-step",
+      title: "3. Worker ejecuta dentro de srt (Ronda 1)",
+      desc: "<code>worker.sh</code> fusiona las 4 capas de política (<code>denyRead: [\"~\", \".git\"]</code>), limpia el entorno con <code>env -i</code> pasando sólo <code>PROYECTO_A_USER/PASS</code> y lanza Hydrogen en <code>srt</code> con un timeout por ronda (600 s por defecto, <code>--timeout</code>); si se excede, mata el grupo de procesos.",
+      cmd: "env -i PATH=... PROYECTO_A_USER=... srt -s srt-worker.json -c \"agy --model gemini-4-hydrogen-medium -p ...\""
+    },
+    {
+      node: "node-g1",
+      bannerClass: "",
+      title: "4. Puerta 1: git diff como fuente de verdad",
+      desc: "<code>worker.sh</code> comprueba que haya cambios reales en disco con <code>git diff</code> y normaliza automáticamente <code>.agents/run/result.json</code> con la lista exacta de archivos modificados.",
+      cmd: "git -C ~/.agents/worktrees/wt-proyecto-a-T-001 diff --cached --name-only"
+    },
+    {
+      node: "node-g2",
+      bannerClass: "",
+      title: "5. Puerta 2: Control de rutas + checks/static (0 tokens)",
+      desc: "Verifica que no se haya tocado <code>.agents/</code> ni manifiestos, que las rutas entren en <code>task.md</code> y ejecuta <code>.agents/checks/static</code> (reglas mecánicas de <code>reglas.md</code> o <code>astro check</code>).",
+      cmd: "~/proyectos/proyecto-a/.agents/checks/static ~/.agents/worktrees/wt-proyecto-a-T-001"
+    },
+    {
+      node: "node-g3",
+      bannerClass: "",
+      title: "6. Puerta 3: checks/verify + checks/cleanup garantizado",
+      desc: "Ejecuta los tests (<code>db-query.sh</code> o <code>pnpm test</code>) con <code>AGENT_TEST_PREFIX=TST_T001_R1_</code> y, pase o falle, corre <code>checks/cleanup</code> verificando 0 filas residuales.",
+      cmd: "AGENT_TEST_PREFIX=TST_T001_R1_ .agents/checks/verify && .agents/checks/cleanup"
+    },
+    {
+      node: "node-g4",
+      bannerClass: "srt-step",
+      title: "7. Puerta 4: Revisor de otra familia dentro de srt",
+      desc: "Un modelo de otra familia (GLM-5.3 en OpenCode) audita el diff contra <code>prompts/reviewer.md</code> + <code>.agents/reviewer.md</code> (<code>verificar-migración</code>) con la red del proyecto en modo sólo lectura (puede relanzar los <code>*.test.js</code> o consultar la BD de desarrollo, sin modificar código ni dejar datos) y devuelve <code>verdict: PASS</code>.",
+      cmd: "srt -s srt-reviewer.json -c \"opencode run --standalone --auto -m opencode-go/glm-5.3 ...\""
+    },
+    {
+      node: "node-you",
+      extraNodes: ["node-decide", "node-merge"],
+      bannerClass: "ok-step",
+      title: "8. Evidencia lista → Tú apruebas el Merge",
+      desc: "<code>worker.sh</code> devuelve el JSON final con <code>status: PASS</code>. Tu agente te resume el diff, la salida de <code>static</code>/<code>verify</code> y el veredicto del revisor para hacer merge a <code>main</code>.",
+      cmd: "{\"status\": \"PASS\", \"round\": 1, \"review\": {\"verdict\": \"PASS\", \"blocking_issues\": []}}"
+    }
+  ],
+  retry: [
+    {
+      node: "node-worker",
+      bannerClass: "srt-step",
+      title: "1. Ronda 1: El Worker genera el código en srt",
+      desc: "Hydrogen traduce el archivo en el worktree aislado, pero comete un desliz: deja un <code><join></code> anidado o olvida usar <code>Ax.math.bc.*</code> en un importe.",
+      cmd: "Ronda 1 · Worker agy (gemini-4-hydrogen-medium) dentro de srt"
+    },
+    {
+      node: "node-g2",
+      badNode: true,
+      activeEdges: ["loop-top"],
+      bannerClass: "bad-step",
+      title: "2. ¡Fallo en Puerta 2 (static) o Puerta 4 (Revisor)!",
+      desc: "La puerta detecta la violación de <code>reglas.md</code>. Si falla en <code>static</code>, ni siquiera gasta tokens del revisor. <code>worker.sh</code> anota el error exacto en <code>attempts.jsonl</code> y en <code>task.md</code>.",
+      cmd: "Historial — Ronda 1 (FALLO en gate2_static): <join> anidado detectado (aplanar como hijos directos de <from>)"
+    },
+    {
+      node: "node-worker",
+      bannerClass: "srt-step",
+      title: "3. Ronda 2 automática (sin gastar tokens de Opus)",
+      desc: "<code>worker.sh</code> relanza automáticamente al worker en la Ronda 2. El worker lee el historial al final de <code>task.md</code> y corrige directamente el join anidado.",
+      cmd: "Ronda 2 · Worker lee el fallo de Ronda 1 en .agents/run/task.md y corrige el archivo"
+    },
+    {
+      node: "node-g4",
+      extraNodes: ["node-g2", "node-g3"],
+      bannerClass: "srt-step",
+      title: "4. Ronda 2 pasa Puertas 1, 2, 3 y 4",
+      desc: "Ahora <code>checks/static</code> y <code>checks/verify</code> pasan en verde, y el Revisor (GLM-5.3) valida el nuevo diff devolviendo <code>verdict: PASS</code>.",
+      cmd: "review.json -> {\"verdict\": \"PASS\", \"blocking_issues\": []}"
+    },
+    {
+      node: "node-you",
+      extraNodes: ["node-decide", "node-merge"],
+      bannerClass: "ok-step",
+      title: "5. Convergencia en Ronda 2 → Entregado a ti",
+      desc: "Opus recibe el trabajo ya corregido y verificado en 2 rondas sin haber tenido que intervenir en mitad del bucle.",
+      cmd: "{\"status\": \"PASS\", \"round\": 2, \"branch\": \"agent/T-001\"}"
+    }
+  ]
+};
+
+let currentScenario = "happy";
+let currentStep = 0;
+let playInterval = null;
+
+function renderStep() {
+  const steps = SCENARIOS[currentScenario];
+  const s = steps[currentStep];
+
+  document.getElementById("step-heading").textContent = s.title;
+  document.getElementById("step-counter").textContent = `Paso ${currentStep + 1} / ${steps.length}`;
+  document.getElementById("step-desc").innerHTML = s.desc;
+  document.getElementById("step-cmd").textContent = s.cmd;
+
+  const banner = document.getElementById("step-banner");
+  banner.className = "step-banner " + (s.bannerClass || "");
+
+  document.querySelectorAll(".n").forEach(el => {
+    el.classList.remove("active-node", "active-bad", "active-ok");
+  });
+  document.querySelectorAll(".edge.loop").forEach(el => {
+    el.classList.remove("active-edge");
+  });
+
+  const mainNode = document.getElementById(s.node);
+  if (mainNode) {
+    if (s.badNode) mainNode.classList.add("active-bad");
+    else if (s.bannerClass === "ok-step") mainNode.classList.add("active-ok");
+    else mainNode.classList.add("active-node");
+  }
+  (s.extraNodes || []).forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add(s.bannerClass === "ok-step" ? "active-ok" : "active-node");
+  });
+  (s.activeEdges || []).forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add("active-edge");
+  });
+}
+
+function nextStep() {
+  const steps = SCENARIOS[currentScenario];
+  currentStep = (currentStep + 1) % steps.length;
+  renderStep();
+}
+
+function prevStep() {
+  const steps = SCENARIOS[currentScenario];
+  currentStep = (currentStep - 1 + steps.length) % steps.length;
+  renderStep();
+}
+
+function setScenario(sc) {
+  stopPlay();
+  currentScenario = sc;
+  currentStep = 0;
+  document.getElementById("sc-happy").classList.toggle("active-scenario", sc === "happy");
+  document.getElementById("sc-retry").classList.toggle("active-scenario", sc === "retry");
+  renderStep();
+}
+
+function stopPlay() {
+  if (playInterval) {
+    clearInterval(playInterval);
+    playInterval = null;
+  }
+  document.getElementById("btn-play").textContent = "▶ Reproducir animación";
+}
+
+function togglePlay() {
+  if (playInterval) {
+    stopPlay();
+  } else {
+    document.getElementById("btn-play").textContent = "⏸ Pausar";
+    playInterval = setInterval(nextStep, 2800);
+  }
+}
+
+renderStep();
+</script>
+
+</body>
+</html>
